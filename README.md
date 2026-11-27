@@ -9,8 +9,10 @@
 | 角色 | 演示账号 | 职责 |
 |---|---|---|
 | 作业员 | `operator@demo.test` | 录入电气实测，运行并签入校准判别 |
-| 复核员 | `reviewer@demo.test` | 另可发备用镜头、复核归箱和签放 |
-| 只读访客 | `viewer@demo.test` | 核对场地、器材状态、检测和放映交班 |
+| 复核员甲 | `reviewer@demo.test` | 另可发备用镜头、复核归箱和签放；双盲定案的第一复核账号 |
+| 复核员乙 | `reviewer2@demo.test` | 双盲定案的第二复核账号，与甲互不可见 |
+| 第三人 | `chief@demo.test` | 意见不合时定案，撤销定案，发布/撤下漏判成绩 |
+| 只读访客 | `viewer@demo.test` | 核对场地、器材状态、检测、放映交班与成绩 |
 
 演示密码均为 `DemoC0de!2026`。
 
@@ -45,13 +47,25 @@ docker compose exec -T backend python -m scripts.seed_demo
 7. 18:45，当前电气及光学版的干净分类达到 80% 门槛，复核员签放。场地交班看到检测凭据。
 8. 21:30，扫箱签 `CASE-P35` 归箱，镜头恢复可借用，工位需重新验电。
 
+## 收场双盲复核与漏判成绩
+
+模拟成绩看不出现场漏判，收场后用双盲定案取得人工真值，再回头衡量模型。
+
+1. 复核员甲、乙各用自己的账号对同一张检测单发起并提交定类；定案前两人都看不到模型判别，也看不到对方答案，意见提交后不可更改。
+2. 两人意见一致即自动定案；意见不合由第三人（`chief`）定案。双盲期间检测看板、计算任务回执和复核清单都会对复核账号封存模型字段。
+3. 以**定案类别**为真值，按类别统计「定案为该类异常、模型却判成 `clean`」的比例（漏判率），第三人确认全部定案后发布成不可变快照，显示在「收场复核」页。
+4. 撤销定案会让相关成绩失效：事务内同时撤下发布中的快照（快照内容与当时定案永久留痕），并立即重新开放一轮定案；重新定案完成后才能再次发布，成绩按新定案重算。
+5. 撤销与发布在同一事务里对定案行加锁串行：撤销先提交，则发布因存在未定案检测单而失败、旧成绩发不出；发布先提交，则撤销把成绩撤下但保留当时快照。
+
 ## 模型、接口与结构
 
 `backend/domain/learning.py` 使用固定随机种子模拟四类校准卡读数，共 220 条训练和独立种子生成的 60 条留出记录。特征为轮廓损失、色彩偏差、亮度闪变和帧间波动。96 棵极端随机树拟合标签，类概率由各树概率平均生成。模型以版本号和概率分布落库。基准样例的准确率衡量模拟输入，现场应用需要独立采样校准。
 
-- `backend/domain/booth_tables.py`、`lens_tables.py` 声明业务表及约束。
+- `backend/domain/booth_tables.py`、`lens_tables.py`、`review_tables.py` 声明业务表及约束。
 - `outlet.py` 签收新电气版；`measurement.py` 固定当期校准卡和原记录；`spares.py` 管理镜头出箱与归还；`call_sheet.py` 检查权限、版本和放映阈值。
-- `frontend/src/pages/` 提供电气、校准、器材和放映交班。
-- 角色在 `backend/core/roles.py` 与 `frontend/src/store.js`。工位、镜头、借用和标签枚举在 `backend/domain/states.py` 与 `frontend/src/booth-state.js`，重复用于 SQL 约束和各页的状态显示。
+- `blind.py` 集中双盲封存判定；`review.py` 实现双盲定案、第三人定案、撤销与成绩发布；`scoreboard.py` 是不依赖数据库的漏判成绩纯函数。
+- `frontend/src/pages/` 提供电气、校准、器材、放映交班和收场复核页。
+- 角色在 `backend/core/roles.py` 与 `frontend/src/store.js`。工位、镜头、借用、定案、成绩和标签枚举在 `backend/domain/states.py` 与 `frontend/src/booth-state.js`，重复用于 SQL 约束和各页的状态显示。
+- 后端测试在 `backend/tests/`，用 SQLite 内存库与 FastAPI TestClient 覆盖双盲流程、权限、遮蔽、撤销/发布并发语义（`python -m tests.test_review`、`python -m tests.test_api`、`python -m tests.test_queueing`）。
 
 源码使用 MIT 许可，见 `LICENSE`。

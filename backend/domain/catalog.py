@@ -1,6 +1,7 @@
 from fastapi import HTTPException
 from sqlalchemy import select
 from core.db import transaction
+from domain import blind
 from domain.booth_tables import booths, measurements, receipts
 from domain.lens_tables import lenses, loans
 
@@ -25,10 +26,11 @@ def power_board():
         return {'booths': records(conn, booths), 'receipts': records(conn, receipts)}
 
 
-def report_board(booth_code):
+def report_board(booth_code, user):
     with transaction() as conn:
         booth = lookup(conn, booths, booth_code)
         reports = records(conn, measurements, (measurements.c.booth_code == booth_code,))
+        reports = [blind.masked_measurement(conn, item, user) for item in reports]
         loan = active_loan(conn, booth_code)
         return {'booth': booth, 'reports': reports, 'active_loan': loan}
 

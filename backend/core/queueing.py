@@ -5,6 +5,8 @@ from fastapi import HTTPException
 from redis import Redis
 
 from core.config import REDIS_URL
+from core.db import transaction
+from domain.blind import SEALED_RESULT_FIELDS, token_sealed
 
 broker = Redis.from_url(REDIS_URL, decode_responses=True)
 QUEUE = 'compute_requests'
@@ -23,9 +25,18 @@ def view(user, token):
     if raw is None:
         raise HTTPException(404, detail='计算任务不存在或已过期')
     record = json.loads(raw)
-    if record['owner'] != user['sub'] and user['role'] != 'reviewer':
+    if record['owner'] != user['sub'] and user['role'] not in ('reviewer', 'reviewer2'):
         raise HTTPException(403, detail='仅提交人和复核员可查看计算')
-    return {k: v for k, v in record.items() if k != 'owner'}
+    data = {k: v for k, v in record.items() if k != 'owner'}
+    # 检测单进入双盲定案后，模型判别结果对复核账号封存，直到定案/撤销
+    if data.get('status') == 'ready':
+        with transaction() as conn:
+            sealed = token_sealed(conn, token, user)
+        if sealed:
+            data['result'] = {key: ('sealed' if key in SEALED_RESULT_FIELDS else value)
+                              for key, value in data['result'].items()}
+            data['blinded'] = True
+    return data
 
 def result(user, token):
     data = view(user, token)

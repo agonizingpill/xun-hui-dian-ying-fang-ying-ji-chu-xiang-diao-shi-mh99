@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends
 from core.auth import actor, allow
 from core.roles import REVIEW, WRITE
-from domain import call_sheet, catalog, measurement, outlet, spares
+from domain import call_sheet, catalog, measurement, outlet, review_routes, spares
 from domain.schema import CardReading, Clearance, LensReturn, Loan, Outlet, SaveCard
 
 power = APIRouter(prefix='/booths')
 optics = APIRouter(prefix='/optics')
 cabinet = APIRouter(prefix='/lenses')
-routers = (power, optics, cabinet)
+routers = (power, optics, cabinet, review_routes.router)
 
 
 @power.get('')
@@ -22,8 +22,8 @@ def power_receipt(code: str, form: Outlet, user=Depends(actor)):
 
 
 @optics.get('/{code}')
-def reports(code: str,user=Depends(actor)):
-    return catalog.report_board(code)
+def reports(code: str, user=Depends(actor)):
+    return catalog.report_board(code, user)
 
 
 @optics.post('/{code}/evaluate',status_code=202)

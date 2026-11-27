@@ -3,9 +3,25 @@ import {studio} from '../booth-api.js';
 import {artifacts,booths,desk,fields} from '../booth-state.js';
 import {input,mayWrite,percent,submit} from '../inputs.js';
 import {status,titleBlock} from '../widgets.js';
-import {pattern,votes,measurement} from '../components/card-readout.js';
+import {measurement,openAdjudicationForm,pattern,votes} from '../components/card-readout.js';
 import {showPicker} from '../components/show-picker.js';
 import {tag} from '../components/status-tag.js';
+
+const REVIEW_ROLES = ['reviewer','reviewer2'];
+
+function reportCard(row, role, reload) {
+  // 双盲阶段后端已移除模型判别字段，只展示原始读数与封存提示
+  if (!('artifact' in row)) {
+    return el('details',{open:''},el('summary',{},row.code+' · ',el('em',{},'模型判别已封存')),
+      el('p',{class:'mono'},row.card+' · 电气 '+row.receipt_revision+' · 光学 '+row.optical_epoch),
+      el('p',{},Object.entries(fields).map(([key,label])=>label+' '+row[key].toFixed(2)).join(' · ')),
+      el('p',{class:'callout'},'该检测单在双盲定案中，定案前复核账号看不到模型答案。'));
+  }
+  const extras = REVIEW_ROLES.includes(role)
+    ? [openAdjudicationForm(row.code, async () => { await reload(); })]
+    : [];
+  return measurement(row, extras);
+}
 
 export async function optics(root,role) {
   const picker=el('div',{});
@@ -19,7 +35,8 @@ export async function optics(root,role) {
     result.replaceChildren(el('div',{class:'light-table'},pattern(booth.title_card),
       el('div',{class:'exposure'},el('strong',{},booth.title_card),tag(booths,booth.state),
         el('span',{class:'mono'},'电气 '+booth.receipt_revision+' · 光学 '+booth.optical_epoch))),
-      el('h2',{},'历次校准'),data.reports.length ? el('div',{class:'film'},data.reports.map(measurement))
+      el('h2',{},'历次校准'),data.reports.length ? el('div',{class:'film'},
+        data.reports.map(row=>reportCard(row,role,()=>load(code))))
         : status('本放映位还没有签入的校准。'));
     reading.replaceChildren(el('h2',{},'实测校准卡'));
     if (!mayWrite(role) || ['survey','cleared'].includes(booth.state)) {
@@ -40,6 +57,11 @@ export async function optics(root,role) {
       if(prediction.status!=='ready') throw new Error(prediction.detail);
       if(desk.booth!==code || !result.isConnected) return;
       const rating=prediction.result;
+      if (rating && rating.blinded) {
+        result.replaceChildren(el('h2',{},'校准判别回执'),
+          status('该检测单在双盲定案中，模型判别已封存，定案后可见。','error'));
+        return;
+      }
       result.replaceChildren(el('h2',{},'校准判别回执'),el('div',{class:'callout'},
         tag(artifacts,rating.artifact),el('span',{class:'mono'},' · '+percent(rating.probability))),
         votes(rating),el('p',{class:'mono'},rating.model_version+' · 模拟留出 '+rating.holdout.holdout+' 条'),

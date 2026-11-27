@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 Code = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r'^[A-Z0-9][A-Z0-9-]{2,23}$')]
 Card = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=36)]
 Ratio = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Category = Literal['clean', 'soft_focus', 'color_shift', 'flicker']
 
 
 class Input(BaseModel):
@@ -44,3 +45,31 @@ class LensReturn(Input):
 
 class Clearance(Input):
     measurement_code: Code
+
+
+class OpenAdjudication(Input):
+    code: Code
+    measurement_code: Code
+
+
+class Verdict(Input):
+    adjudication_code: Code
+    category: Category
+
+
+class Arbitration(Input):
+    adjudication_code: Code
+    category: Category
+
+
+class Revocation(Input):
+    adjudication_code: Code
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+
+
+class PublishBoard(Input):
+    code: Code
+
+
+class WithdrawBoard(Input):
+    code: Code

@@ -20,12 +20,14 @@ export async function release(root,role) {
       tag(booths,booth.state),booth.released_measurement?el('div',{class:'callout'},
         el('strong',{},'放映回执'),el('p',{class:'mono'},booth.released_measurement)):null,
       el('h3',{},'本期画质凭证'),current.length?current.map(row=>el('div',{class:'stationrow'},
-        el('p',{class:'mono'},row.code+' · '+percent(row.probability)),tag(artifacts,row.artifact))):
+        el('p',{class:'mono'},row.code+('probability' in row?' · '+percent(row.probability):'')),
+        'artifact' in row ? tag(artifacts,row.artifact) : el('em',{},'模型判别已封存'))):
         status('当前接电与镜头版本下没有有效检测。'));
     gate.replaceChildren(el('h2',{},'交班放行'),message?status(message,'ok'):null,
       data.active_loan ? el('p',{class:'callout'},'当前镜头为替用件 · 复测必须引用 '+data.active_loan.original_measurement):null);
-    if(role==='reviewer' && current.length && booth.state!=='cleared') {
-      gate.append(submit('clear',[select('measurement_code','本期校准凭证',current.map(row=>[row.code,row.code + ' · ' + artifacts[row.artifact]]))],
+    const clearable=current.filter(row=>'artifact' in row);
+    if(role==='reviewer' && clearable.length && booth.state!=='cleared') {
+      gate.append(submit('clear',[select('measurement_code','本期校准凭证',clearable.map(row=>[row.code,row.code + ' · ' + artifacts[row.artifact]]))],
         '确认放映放行',async form=>{
           await studio.clear(code,{measurement_code:form.get('measurement_code')});
           await draw(code,'已签放映回执，交给开场值守。');

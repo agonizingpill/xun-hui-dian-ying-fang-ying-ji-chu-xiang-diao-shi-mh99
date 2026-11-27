@@ -8,10 +8,11 @@ def seed():
     sizes = {}
     with transaction() as conn:
         for table, rows in FIXTURES:
+            existing = {row[0] for row in conn.execute(select(table.c.code))} if 'code' in table.c else set()
             for row in rows:
-                present = conn.scalar(select(table.c.code).where(table.c.code == row['code']))
-                if present is None:
-                    conn.execute(table.insert().values(**row))
+                if 'code' in table.c and row['code'] in existing:
+                    continue
+                conn.execute(table.insert().values(**row))
             sizes[table.name] = conn.scalar(select(func.count()).select_from(table))
     return sizes
 
